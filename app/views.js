@@ -2,7 +2,7 @@
 // before it goes into the page, and every control below does what it says.
 
 import { CATEGORIES, categoryColor, defaultBudget } from './data.js';
-import { money, shortDate, monthLabel, monthSummary, monthTransactions, allMonths, billStatus } from './store.js';
+import { money, shortDate, monthLabel, monthSummary, monthTransactions, allMonths, billStatus, shiftMonth } from './store.js';
 import { donutChart, trendChart } from './charts.js';
 
 const escape = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -108,16 +108,32 @@ export function dashboardPage(ctx) {
   const over = Object.entries(state.budgets)
     .filter(([name, b]) => (s.byCategory[name] || 0) > b)
     .map(([name]) => name);
-  const topSpend = parts.slice(0, 3);
   const bills = state.bills
     .map((b) => ({ bill: b, st: billStatus(state, b, month) }))
     .sort((a, b) => a.st.due - b.st.due);
   const unpaid = bills.filter((x) => !x.st.paid);
   const stillToPay = unpaid.reduce((a, x) => a + x.bill.amount, 0);
+  // Year so far: every month on record, for the strip under the tiles.
+  const ytd = months.reduce((a, m) => {
+    const ms = monthSummary(state, m);
+    return { income: a.income + ms.income, spending: a.spending + ms.spending, remaining: a.remaining + ms.remaining };
+  }, { income: 0, spending: 0, remaining: 0 });
+  const ytdRate = ytd.income > 0 ? Math.round((ytd.remaining / ytd.income) * 100) : 0;
+  const ytdShort = (m) => {
+    const [y, mo] = m.split('-').map(Number);
+    return new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+  };
+  // This month against last month, by category — the movers tell the story.
+  const movers = prev ? Object.keys({ ...prev.byCategory, ...s.byCategory })
+    .map((name) => ({ name, now: s.byCategory[name] || 0, was: prev.byCategory[name] || 0 }))
+    .map((c) => ({ ...c, delta: c.now - c.was }))
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+    .slice(0, 5) : [];
+  const biggestRise = movers.find((c) => c.delta > 0);
   return `
   <div class="page-head">
     <div>
-      <h1>November at a glance</h1>
+      <h1>${escape(monthLabel(month))} at a glance</h1>
       <p class="lede">Marco, Elena, Sofia and Leo — one ledger for the whole household. Income in, spending out, and what is left for the month.</p>
     </div>
     ${monthSwitcher(month, months)}
@@ -137,6 +153,15 @@ export function dashboardPage(ctx) {
       <div class="num">${savingsRate}%</div><div class="sub">Of this month’s income left over</div><div class="delta">${savingsRate >= 20 ? 'On track — the 20% habit holds' : savingsRate >= 0 ? 'Below the 20% habit' : 'Spending ate the savings'}</div></section>
   </div>
 
+  <section class="card">
+    <h2>So far in 2026 — ${escape(ytdShort(months[0]))} to ${escape(ytdShort(months[months.length - 1]))} 2026</h2>
+    <div class="grid-3">
+      <div><div class="label" style="font-size:.85rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft)">Total income, ${months.length} months</div><div class="num" style="font-size:1.5rem;font-weight:bold;color:var(--green-deep)">${money(ytd.income)}</div></div>
+      <div><div class="label" style="font-size:.85rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft)">Total spending, ${months.length} months</div><div class="num" style="font-size:1.5rem;font-weight:bold;color:var(--green-deep)">${money(ytd.spending)}</div></div>
+      <div><div class="label" style="font-size:.85rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft)">Saved in ${months.length} months</div><div class="num" style="font-size:1.5rem;font-weight:bold;color:var(--green)">${money(ytd.remaining)}</div><div class="sub">${ytdRate}% of income kept</div></div>
+    </div>
+  </section>
+
   <div class="grid-2wide">
     <section class="card">
       <h2>Where the money went</h2>
@@ -148,8 +173,10 @@ export function dashboardPage(ctx) {
       </div>
     </section>
     <section class="card">
-      <h2>Biggest costs this month</h2>
-      ${topSpend.map((p) => `<div class="kv"><span><span class="dot" style="background:${p.color}"></span>${escape(p.label)}</span><b>${money(p.value)}</b></div>`).join('') || '<p class="empty">Nothing recorded yet.</p>'}
+      <h2>${escape(monthLabel(month))} vs ${prev ? escape(prevShort) : '—'}</h2>
+      ${prev ? `<p class="muted">Spending moved ${money(Math.abs(s.spending - prev.spending))} ${s.spending >= prev.spending ? 'up' : 'down'} on last month — here is where.</p>
+      ${movers.map((c) => `<div class="kv"><span><span class="dot" style="background:${categoryColor(c.name)}"></span>${escape(c.name)}</span><span><b>${money(c.now)}</b> <span class="delta">${c.delta > 0 ? '+' : c.delta < 0 ? '−' : ''}${money(Math.abs(c.delta))} vs ${escape(prevShort)}</span></span></div>`).join('')}
+      ${biggestRise ? `<p class="insight" style="margin-top:12px"><b>${escape(biggestRise.name)} rose the most</b> — +${money(biggestRise.delta)} on last month${over.includes(biggestRise.name) ? ', which is why it is over budget' : ''}.</p>` : ''}` : '<p class="empty">No earlier month to compare with yet.</p>'}
       <div class="kv"><span>Monthly budget, all categories</span><b>${money(totalBudget)}</b></div>
       <div class="kv"><span>Spent so far</span><b>${money(s.spending)}</b></div>
       <p style="margin-top:12px"><a class="btn" href="#/transactions">Add a transaction</a> <a class="btn ghost" href="#/reports">See the full report</a></p>
@@ -161,6 +188,22 @@ export function dashboardPage(ctx) {
     <p class="muted">${bills.filter((x) => x.st.paid).length} of ${bills.length} paid · ${unpaid.length ? `${money(stillToPay)} still to pay` : 'Everything is settled for this month.'}</p>
     ${bills.map(({ bill, st }) => `<div class="kv"><span><span class="dot" style="background:${categoryColor(bill.category)}"></span>${escape(bill.name)}<span class="note">${escape(bill.category)} · due ${escape(st.dueLabel)}</span></span><span><b>${money(bill.amount)}</b> <span class="pill ${st.kind === 'paid' ? 'ok' : st.kind === 'overdue' || st.kind === 'due-today' ? 'over' : ''}">${escape(st.label)}</span></span></div>`).join('')}
     <p style="margin-top:12px"><a class="btn ghost" href="#/bills">Manage recurring bills</a></p>
+  </section>
+
+  <section class="card">
+    <h2>Savings goals at a glance</h2>
+    <p class="muted">${money(state.goals.reduce((a, g) => a + g.saved, 0))} saved towards ${money(state.goals.reduce((a, g) => a + g.target, 0))} in total — ${state.goals.length} goals, ${Math.round((state.goals.reduce((a, g) => a + g.saved, 0) / Math.max(1, state.goals.reduce((a, g) => a + g.target, 0))) * 100)}% of the way there.</p>
+    ${state.goals.map((g) => {
+      const pct = g.target > 0 ? Math.round((g.saved / g.target) * 100) : 0;
+      return `<div class="goal">
+        <div class="goal-main">
+          <h3>${escape(g.name)} ${g.saved >= g.target ? '<span class="pill ok">Reached</span>' : ''}</h3>
+          <div class="goal-fig"><b>${money(g.saved)}</b> saved of ${money(g.target)} · ${pct}%</div>
+          ${budgetBar(g.saved, g.target)}
+        </div>
+      </div>`;
+    }).join('')}
+    <p style="margin-top:12px"><a class="btn ghost" href="#/goals">See all goals &amp; add funds</a></p>
   </section>
 
   <section class="card">
@@ -282,6 +325,11 @@ export function billsPage(ctx) {
   const dueTotal = rows.reduce((a, x) => a + x.bill.amount, 0);
   const paidTotal = rows.filter((x) => x.st.paid).reduce((a, x) => a + x.bill.amount, 0);
   const unpaid = rows.filter((x) => !x.st.paid);
+  const nextMonth = shiftMonth(month, 1);
+  const nextRows = state.bills
+    .map((b) => ({ bill: b, st: billStatus(state, b, nextMonth) }))
+    .sort((a, b) => a.st.due - b.st.due);
+  const nextTotal = nextRows.reduce((a, x) => a + x.bill.amount, 0);
   const cats = CATEGORIES.expense.map((c) => `<option value="${escape(c.name)}">${escape(c.name)}</option>`).join('');
   return `
   <div class="page-head">
@@ -300,6 +348,7 @@ export function billsPage(ctx) {
       <div><div class="label" style="font-size:.85rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft)">Still to pay</div><div class="num" style="font-size:1.5rem;font-weight:bold;color:var(--red)">${money(dueTotal - paidTotal)}</div></div>
     </div>
     ${unpaid.length ? `<p class="muted">Next up: <b style="color:var(--green-deep)">${escape(unpaid[0].bill.name)}</b> — ${escape(unpaid[0].st.label.toLowerCase())} (${money(unpaid[0].bill.amount)}).</p>` : '<p class="muted">Every bill for this month is settled.</p>'}
+    <p class="muted">Next month: <b style="color:var(--green-deep)">${money(nextTotal)} due in ${escape(monthLabel(nextMonth))}</b> — first up ${escape(nextRows[0].bill.name)}, ${escape(nextRows[0].st.dueLabel)} (${money(nextRows[0].bill.amount)}).</p>
     ${rows.map(({ bill, st }) => `<div class="bill-row">
       <div class="bill-main">
         <span class="cat"><span class="dot" style="background:${categoryColor(bill.category)}"></span>${escape(bill.name)}</span>
@@ -311,6 +360,22 @@ export function billsPage(ctx) {
         <span class="pill ${st.kind === 'paid' ? 'ok' : st.kind === 'overdue' || st.kind === 'due-today' ? 'over' : ''}">${escape(st.label)}</span>
         ${st.paid ? `<span class="muted" style="font-size:.85rem">Paid ${money(st.paidAmount)}</span>` : ''}
         <button type="button" class="del" data-delete-bill="${bill.id}">Remove</button>
+      </div>
+    </div>`).join('')}
+  </section>
+
+  <section class="card">
+    <h2>Coming up in ${escape(monthLabel(nextMonth))}</h2>
+    <p class="muted">${money(nextTotal)} due across ${nextRows.length} bills. Nothing is paid yet — these land as the month goes on.</p>
+    ${nextRows.map(({ bill, st }) => `<div class="bill-row">
+      <div class="bill-main">
+        <span class="cat"><span class="dot" style="background:${categoryColor(bill.category)}"></span>${escape(bill.name)}</span>
+        <span class="note">${escape(bill.note)}</span>
+        <span class="muted" style="font-size:.88rem">${escape(bill.category)} · due the ${bill.dueDay}${bill.dueDay === 1 ? 'st' : bill.dueDay === 2 ? 'nd' : bill.dueDay === 3 ? 'rd' : 'th'} of the month</span>
+      </div>
+      <div class="bill-side">
+        <b>${money(bill.amount)}</b>
+        <span class="pill">${escape(st.label)}</span>
       </div>
     </div>`).join('')}
   </section>

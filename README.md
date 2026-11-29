@@ -16,10 +16,10 @@ Then open http://localhost:8080 — on a desktop or at a phone's size. Everythin
 
 ## What it does
 
-- **Dashboard** (`#/`): income, spending, what's left and the savings rate for the month, each with its change since last month; a spending breakdown chart, the biggest costs, bills due this month, and the latest entries. Switch months with the Earlier / Later buttons.
+- **Dashboard** (`#/`): income, spending, what's left and the savings rate for the month, each with its change since last month; a year-so-far strip (income, spending and savings across all six months); a spending breakdown chart; this month against last month, category by category, with the biggest movers called out; bills due this month; savings goals at a glance with progress bars; and the latest entries. Switch months with the Earlier / Later buttons.
 - **Transactions** (`#/transactions`): add, edit and delete income and expenses, with category, date and note; search and filter by type and category; export the shown entries as CSV.
 - **Budgets** (`#/budgets`): a monthly limit per spending category with progress bars and an over-budget warning; limits are editable and saved.
-- **Bills** (`#/bills`): recurring monthly bills with due dates — rent, utilities, passes and subscriptions. A bill counts as paid when the ledger shows a matching payment that month, so nothing needs ticking by hand; add a bill or remove one.
+- **Bills** (`#/bills`): recurring monthly bills with due dates — rent, utilities, passes and subscriptions. A bill counts as paid when the ledger shows a matching payment that month, so nothing needs ticking by hand; add a bill or remove one. A "Coming up" section previews next month's bills and what is due first.
 - **Goals** (`#/goals`): savings goals with progress bars, add funds to a goal, and start a new goal.
 - **Reports** (`#/reports`): income vs spending over six months, totals for the year so far, spending by category, the biggest single costs, and what the numbers say.
 
